@@ -1,0 +1,55 @@
+services:
+  db:
+    image: postgres:16-bookworm   # same Debian base as the original pgvector image, so collations match
+    container_name: stock_db
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-stocks}
+      POSTGRES_USER: ${POSTGRES_USER:-stock_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me}
+      READONLY_PASSWORD: ${READONLY_PASSWORD:-readonly_change_me}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Runs once, on first start (empty volume), in alphabetical order
+      - ./sql:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-stock_admin} -d ${POSTGRES_DB:-stocks}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Optional: start with  docker compose --profile airflow up -d   (UI on http://localhost:8081)
+  airflow:
+    image: apache/airflow:3.4.0
+    profiles: ["airflow"]
+    container_name: stock_airflow
+    command: standalone
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8081:8080"
+    environment:
+      # Airflow keeps its own metadata in a separate database on the same Postgres
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-stock_admin}:${POSTGRES_PASSWORD:-change_me}@db:5432/airflow
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DEFAULT_TIMEZONE: America/Toronto
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"   # local only: no login screen
+      _PIP_ADDITIONAL_REQUIREMENTS: "yfinance psycopg[binary] python-dotenv"
+      PYTHONPATH: /opt/airflow/project
+      # Settings for the pipeline code (same as .env, but the database host is the "db" container)
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:-stocks}
+      POSTGRES_USER: ${POSTGRES_USER:-stock_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me}
+      SEC_USER_AGENT: ${SEC_USER_AGENT}
+      TICKERS: ${TICKERS:-AAPL,MSFT,NVDA,GOOGL,AMZN,META,TSLA,JPM,V,NFLX}
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ./src:/opt/airflow/project/src
+
+volumes:
+  pgdata:
