@@ -38,7 +38,8 @@ VIEWS
 Tickers: AAPL, MSFT, NVDA, GOOGL, AMZN, META, TSLA, JPM, V, NFLX.
 """.strip()
 
-MAX_ROWS = 200
+MAX_ROWS = 200          # results the model reads
+CHART_MAX_ROWS = 2000   # charts only go to the screen, so they can use more rows
 _FORBIDDEN = re.compile(
     r"\b(insert|update|delete|merge|drop|alter|create|truncate|grant|revoke|copy|vacuum|analyze|"
     r"call|do|execute|prepare|listen|notify|set|reset|lock|comment|security|pg_sleep|pg_read_file|"
@@ -74,7 +75,7 @@ def _jsonable(v):
     return v
 
 
-def run_sql(sql: str, conn_factory=readonly_conn) -> dict:
+def run_sql(sql: str, conn_factory=readonly_conn, max_rows: int = MAX_ROWS) -> dict:
     """Returns {columns, rows, row_count, truncated} or {error}. Errors go back to the model so it can fix the query."""
     err = validate_sql(sql)
     if err:
@@ -82,11 +83,11 @@ def run_sql(sql: str, conn_factory=readonly_conn) -> dict:
     clean = _strip_comments(sql).strip().rstrip(";")
     try:
         with conn_factory() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT * FROM ({clean}) AS q LIMIT {MAX_ROWS + 1}")
+            cur.execute(f"SELECT * FROM ({clean}) AS q LIMIT {max_rows + 1}")
             columns = [d.name for d in cur.description]
             rows = [[_jsonable(v) for v in r] for r in cur.fetchall()]
     except Exception as e:  # syntax errors, unknown columns, timeouts
         return {"error": f"{type(e).__name__}: {str(e).strip().splitlines()[0]}"}
-    truncated = len(rows) > MAX_ROWS
-    rows = rows[:MAX_ROWS]
+    truncated = len(rows) > max_rows
+    rows = rows[:max_rows]
     return {"columns": columns, "rows": rows, "row_count": len(rows), "truncated": truncated}

@@ -21,6 +21,13 @@ def get_agent():
     return Agent()
 
 
+def history_content(m: dict) -> str:
+    """Answer text plus its tool note. Falls back to plain text for messages created by an older
+    version of the code (still in the session after a code change)."""
+    to_text = getattr(m.get("result"), "history_text", None)
+    return to_text() if callable(to_text) else m["content"]
+
+
 def render_chart(ch: dict):
     df = pd.DataFrame(ch["rows"], columns=ch["columns"])
     x, y, s = ch["x"], ch["y"], ch.get("series")
@@ -81,7 +88,8 @@ if question:
         st.markdown(question)
     with st.chat_message("assistant"):
         with st.spinner("Looking it up…"):
-            history = [{"role": m["role"], "content": m["content"]} for m in st.session_state.messages[:-1]][-6:]
+            history = [{"role": m["role"], "content": history_content(m)}
+                       for m in st.session_state.messages[:-1]][-6:]
             try:
                 res = get_agent().ask(question, history)
             except Exception as e:

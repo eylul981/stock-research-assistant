@@ -40,7 +40,7 @@ class FakeAnthropic:
 
 def _agent(script, sql_result=None):
     a = Agent(provider="anthropic", model="test", client=FakeAnthropic(script))
-    a.run_sql = lambda sql: sql_result or {"columns": ["ticker", "r"], "rows": [["NVDA", 0.5]],
+    a.run_sql = lambda sql, max_rows=200: sql_result or {"columns": ["ticker", "r"], "rows": [["NVDA", 0.5]],
                                            "row_count": 1, "truncated": False}
     return a
 
@@ -92,3 +92,22 @@ def test_unknown_tool_returns_error():
     tool_result = a.client.calls[1]["messages"][-1]["content"][0]
     assert tool_result["is_error"] and "Unknown tool" in tool_result["content"]
     assert res.answer == "Only numbers here."
+
+
+def test_chart_gets_bigger_row_limit():
+    a = _agent([[("tool", "make_chart", {"sql": "select 1", "x": "ticker", "y": "r", "kind": "line", "title": "t"})],
+                [("text", "done")]])
+    seen = []
+    a.run_sql = lambda sql, max_rows=200: seen.append(max_rows) or {
+        "columns": ["ticker", "r"], "rows": [["NVDA", 0.5]], "row_count": 1, "truncated": False}
+    a.ask("chart")
+    assert seen == [2000]
+
+
+def test_history_text_lists_tools():
+    a = _agent([[("tool", "run_sql", {"sql": "select 1", "purpose": "rank returns"}),
+                 ("tool", "make_chart", {"sql": "select 1", "x": "ticker", "y": "r", "kind": "bar", "title": "Returns"})],
+                [("text", "V led.")]])
+    text = a.ask("best?").history_text()
+    assert text.startswith("V led.")
+    assert "run_sql: rank returns" in text and "make_chart: Returns (chart shown to the user)" in text

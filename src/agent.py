@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from src import config  # noqa: F401  (loads .env)
-from src.tools.sql_tool import SCHEMA_DOC, run_sql
+from src.tools.sql_tool import CHART_MAX_ROWS, SCHEMA_DOC, run_sql
 
 MAX_STEPS = 8
 ROWS_TO_MODEL = 50  # the UI gets all rows; the model only needs a sample
@@ -36,6 +36,8 @@ RULES
   price is going, say so briefly and offer the relevant historical data instead.
 - If the data can't answer the question (other companies, data older than ~2 years, intraday), say so.
 - Be concise: lead with the answer, then the key numbers.
+- Answer only the latest question. Earlier answers in the conversation already had their tools run (each
+  ends with a note listing them); do not re-check, redo or "correct" an earlier answer unless the user asks.
 """
 
 TOOLS = [
@@ -55,7 +57,8 @@ TOOLS = [
     {
         "name": "make_chart",
         "description": "Draw a chart for the user from a SELECT query. The query result must contain the x "
-                       "column, the y column and optionally a series column (e.g. ticker) for multiple lines.",
+                       "column, the y column and optionally a series column (e.g. ticker) for multiple lines. "
+                       f"Up to {CHART_MAX_ROWS} rows are plotted, so daily data for several tickers is fine.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -82,6 +85,19 @@ class AgentResult:
     answer: str = ""
     steps: list = field(default_factory=list)   # [{tool, input, output}] for the "How I answered" panel
     charts: list = field(default_factory=list)
+
+    def history_text(self) -> str:
+        """The answer plus a short note of the tools it used, for the next turn's conversation history.
+        Without the note the model can't tell that a chart was really drawn and may 'correct' itself."""
+        if not self.steps:
+            return self.answer
+        used = []
+        for s in self.steps:
+            label = s["input"].get("purpose") or s["input"].get("title") or ""
+            failed = " (failed)" if "error" in s["output"] else ""
+            shown = " (chart shown to the user)" if s["tool"] == "make_chart" and not failed else ""
+            used.append(f"{s['tool']}{': ' + label if label else ''}{shown}{failed}")
+        return f"{self.answer}\n\n[Tools used for this answer: {'; '.join(used)}]"
 
 
 class Agent:
@@ -115,7 +131,7 @@ class Agent:
             return out
 
         if name == "make_chart":
-            out = self.run_sql(args.get("sql", ""))
+            out = self.run_sql(args.get("sql", ""), max_rows=CHART_MAX_ROWS)
             if "error" in out:
                 result.steps.append({"tool": name, "input": args, "output": out})
                 return out
