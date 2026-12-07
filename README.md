@@ -265,6 +265,16 @@ To use OpenAI instead of Claude, set `LLM_PROVIDER=openai` and `OPENAI_API_KEY` 
 - [ ] Document search (RAG) over the companies' 10-K annual reports
 - [ ] Deploy to the cloud (managed Postgres + hosted UI)
 
+Next steps
+
+"There are two things I'd add next.
+
+First, an evaluation set. That's a list of questions where I already know the correct answer. A script asks the chatbot each question and compares the results, so I get an accuracy score. If I change the prompt or the model and the score drops, I know I broke something.
+
+Second, embedding-based retrieval. Right now the chatbot only answers numeric questions with SQL. I'd add 10-K filings from the SEC: split them into small chunks, turn each chunk into an embedding, and store them in PostgreSQL with pgvector. When someone asks a text question like 'What are Apple's main risks?', the system finds the most relevant chunks and the model answers from them. Numeric questions still go to SQL, and text questions go to document search.
+
+To keep it reliable, the answer would show which part of the filing it came from, and I'd add text questions to the evaluation set too.
+
 ---
 
 *Data from SEC EDGAR and Yahoo Finance. For research and learning; not investment advice.*
